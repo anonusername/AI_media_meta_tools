@@ -15,7 +15,8 @@ so that each one maps 1:1 to a Java class in the planned Java port:
     NovelAIParser              -> static parser (NovelAI API / bare PNG JSON)
     SwarmUIParser              -> static parser (SwarmUI sui_image_params)
     MetadataFormatDetector     -> static format detection
-    ImageGenerationMetadata    -> entry point (read_metadata / contains_image_generation_metadata)
+    ImageGenerationMetadata    -> entry point (read_metadata / read_metadata_bytes /
+                                   contains_image_generation_metadata)
     MetadataScanner            -> file discovery utilities
     ModelScanner               -> .ckpt/.safetensors discovery + hashing
 """
@@ -24,6 +25,7 @@ import re
 import json
 import hashlib
 from enum import Enum
+from io import BytesIO
 from typing import List, Optional, Dict, Any
 
 from PIL import Image
@@ -773,9 +775,11 @@ class ImageGenerationMetadata:
             print(f"Scanning {file_path}...")
 
         if file_type == FileType.PNG:
-            file_parameters = ImageGenerationMetadata._read_png_metadata(file_path)
+            with Image.open(file_path) as image:
+                file_parameters = ImageGenerationMetadata._parse_png_info(image, file_path)
         elif file_type in (FileType.JPEG, FileType.WebP):
-            file_parameters = ImageGenerationMetadata._read_exif_metadata(file_path)
+            with Image.open(file_path) as image:
+                file_parameters = ImageGenerationMetadata._parse_exif_info(image, file_path)
         else:
             file_parameters = FileParameters(path=file_path)
 
@@ -786,14 +790,35 @@ class ImageGenerationMetadata:
         return file_parameters
 
     @staticmethod
-    def _read_png_metadata(file_path: str) -> FileParameters:
-        file_parameters = FileParameters(path=file_path)
+    def read_metadata_bytes(data: bytes) -> FileParameters:
+        """
+        In-memory variant of read_metadata: parse the image bytes directly
+        (no temp file). Used by the process-pool archive workers.
+        """
+        header = data[:12]
+        if header.startswith(ImageGenerationMetadata.PNG_MAGIC):
+            file_type = FileType.PNG
+        elif header.startswith(ImageGenerationMetadata.JPEG_MAGIC):
+            file_type = FileType.JPEG
+        elif header[:4] == ImageGenerationMetadata.WEBP_MAGIC and header[8:12] == b'WEBP':
+            file_type = FileType.WebP
+        else:
+            file_type = FileType.Other
 
-        try:
-            image = Image.open(file_path)
-        except Exception as e:
-            print(f"Error opening PNG {file_path}: {e}")
-            return file_parameters
+        file_parameters = FileParameters(path=None)
+        if file_type == FileType.PNG:
+            with Image.open(BytesIO(data)) as image:
+                file_parameters = ImageGenerationMetadata._parse_png_info(image, None)
+        elif file_type in (FileType.JPEG, FileType.WebP):
+            with Image.open(BytesIO(data)) as image:
+                file_parameters = ImageGenerationMetadata._parse_exif_info(image, None)
+
+        file_parameters.file_size = len(data)
+        return file_parameters
+
+    @staticmethod
+    def _parse_png_info(image: Image.Image, path: Optional[str]) -> FileParameters:
+        file_parameters = FileParameters(path=path)
 
         chunks: Dict[str, str] = {}
         for key, value in (image.info or {}).items():
@@ -871,14 +896,8 @@ class ImageGenerationMetadata:
         return None
 
     @staticmethod
-    def _read_exif_metadata(file_path: str) -> FileParameters:
-        file_parameters = FileParameters(path=file_path)
-
-        try:
-            image = Image.open(file_path)
-        except Exception as e:
-            print(f"Error opening image {file_path}: {e}")
-            return file_parameters
+    def _parse_exif_info(image: Image.Image, path: Optional[str]) -> FileParameters:
+        file_parameters = FileParameters(path=path)
 
         raw_comment = ImageGenerationMetadata._extract_user_comment(image)
         if raw_comment is None:

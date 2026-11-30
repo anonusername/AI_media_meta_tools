@@ -10,7 +10,8 @@ This repo contains Python utilities for scanning AI-generated images, CBZ comic 
 
 - **`find_extract_IGMD.py`** — Main CLI entry point. Scans directories for `.jpg/.jpeg/.png/.webp` images and `.cbz/.cbr` archives, extracts files containing IGMD to a destination directory, and optionally logs non-IGMD metadata via exiftool.
   - Usage: `python find_extract_IGMD.py --scan_dir <dir> --dest_dir <dir> [--log_non-igmd <file>]`
-  - Uses async I/O (`aiofiles`, `asyncio`) for concurrent scanning.
+  - Loose images: async I/O (`aiofiles`, `asyncio`) for concurrent copying.
+  - Archives: one worker **process** per CBZ/CBR via `ProcessPoolExecutor` (PIL parsing is CPU-bound and GIL-serialized across threads; processes give true parallelism). Members are parsed in memory (`read_metadata_bytes`) — no temp file per image, archives open from their path (no whole-archive BytesIO). Benchmarked ~40x faster than the old single-threaded pipeline on 30 CBZs / 36k images.
   - **CBZ/CBR handling**: When a CBZ/CBR archive contains images with IGMD, the script creates a subdirectory named after the archive file (without extension). If the archive name contains "merged" or "chapter", numbered suffixes are appended (e.g., `_Merged Chapter-1`). IGMD-containing images are extracted into that subdirectory, prefixed with the subdirectory name. If a CBZ/CBR has no images with IGMD, no files are extracted but the subdirectory is still created (empty).
   - **Input folder structure**: The `--scan_dir` should point to a folder like `Test_CBZs\local` where individual `.cbz`/`.cbr` files (or loose images) reside. The script recursively walks subdirectories.
   - **Output folder structure**: The `--dest_dir` mirrors the input structure — each CBZ/CBR with IGMD becomes a subdirectory in the destination, with extracted images inside. CBZ/CBR names map directly to directory names.
@@ -59,7 +60,7 @@ python scan_for_metadata/test_cbz_performance.py <cbz_files...>
 ## Architecture Notes
 
 - `find_extract_IGMD.py` is the only CLI; it imports from `scan_for_metadata/diffusion_scanner.py` via a `sys.path` append. Treat `diffusion_scanner.py` as the library layer.
-- The tool uses `asyncio` for I/O-bound concurrency when scanning CBZ/CBR archives, but `test_cbz_performance.py` benchmarks alternative strategies (thread/process pools) for CPU-bound exiftool subprocess calls.
+- The tool uses a `ProcessPoolExecutor` (one worker process per archive) for CBZ/CBR scanning — PIL parsing is CPU-bound and GIL-serialized across threads, so processes give true parallelism — and `asyncio` for loose-image I/O. `test_cbz_performance.py` benchmarks alternative strategies (thread/process pools, async I/O) for exiftool subprocess calls.
 - Metadata parsing is PNG-focused (reads text chunks from PNG info). JPEG support reads EXIF UserComment fields. Other formats return `FileType.Other` (no metadata extraction).
 - Model scanning computes a truncated MD5 hash starting at offset 0x100000 (1MB in), reading 64KB — likely matching against a model database.
 

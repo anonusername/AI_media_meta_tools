@@ -18,8 +18,8 @@ find_extract_IGMD.py (CLI)
     │
     ├── PNG → PIL — Read PNG text chunks
     ├── JPEG/WebP → PIL ExifTags — Read EXIF UserComment
-    ├── ZIP (CBZ) → zipfile — Archive extraction (in memory, locked reads)
-    └── RAR (CBR) → rarfile — Archive extraction (in memory, locked reads)
+    ├── ZIP (CBZ) → zipfile — Worker-process archive pipeline
+    └── RAR (CBR) → rarfile — Worker-process archive pipeline
 ```
 
 ## Layered Architecture
@@ -31,14 +31,14 @@ The command-line interface orchestrates the entire scanning workflow. It is resp
 - Argument parsing (`--scan_dir`, `--dest_dir`, `--log_non-igmd`)
 - File system traversal (recursive walk of `--scan_dir`)
 - Dispatching to appropriate handlers based on file type
-- Async concurrency management via `asyncio.gather()`
+- Concurrency: a `ProcessPoolExecutor` over archives (one worker process per CBZ/CBR) and `asyncio.gather()` for loose images
 - Progress reporting via `tqdm`
 
 ### Layer 2: Library (`scan_for_metadata/diffusion_scanner.py`)
 
 The core library layer is intentionally a set of small **stateless classes (static methods only)** so each maps 1:1 to a Java class in the planned port:
 
-- **`ImageGenerationMetadata`** — entry point: `read_metadata(path) -> FileParameters`, `contains_image_generation_metadata(path) -> bool`
+- **`ImageGenerationMetadata`** — entry point: `read_metadata(path) -> FileParameters`, `read_metadata_bytes(data) -> FileParameters` (in-memory variant used by the archive workers), `contains_image_generation_metadata(path) -> bool`
 - **`MetadataFormatDetector`** — detects the format from normalized chunk text
 - **`A1111Parser`** — A1111/Civitai "Key: Value" parameter strings
 - **`ComfyUIParser`** — NovelAI `generation_data`, ComfyUI API workflows (incl. AIR resource-stack), legacy lightgraph workflows
@@ -73,8 +73,8 @@ The scanner recursively walks the `--scan_dir` directory tree, classifying each 
 
 | Extension | Handler | Action |
 |-----------|---------|--------|
-| `.png`, `.jpg`, `.jpeg`, `.webp` | `process_image()` | Check for IGMD directly |
-| `.cbz`, `.cbr` | `process_archive()` | Extract, scan, conditionally extract |
+| `.png`, `.jpg`, `.jpeg`, `.webp` | `process_image()` (asyncio) | Check for IGMD directly |
+| `.cbz`, `.cbr` | `process_archives()` (process pool) | Per-archive worker: scan, conditionally extract |
 
 ### Phase 2: Image Processing (Non-Archive)
 
@@ -107,37 +107,31 @@ process_image(file_path, dest_dir, scan_dir, scanner)
 
 ### Phase 3: Archive Processing (CBZ/CBR)
 
-For comic archives:
+Archives are fanned out over worker **processes** (`process_archives`):
 
 ```
-process_archive(file_path, dest_dir, scanner)
-    │
-    ├── Read archive into memory (aiofiles + BytesIO)
-    │
-    ├── Create output subdirectory
-    │       ├── Name based on archive filename (without extension)
-    │       └── Append `-N` suffix if name contains "merged" or "chapter"
-    │
-    ├── Enumerate images: archive.namelist() filtered to .png/.jpg/.jpeg/.webp
-    │
-    ├── For each image: process_image_in_archive() [parallel]
-    │       │
-    │       ├── extract_image_from_archive() — read member (serialized with an
-    │       │       asyncio.Lock: the shared ZipFile/RarFile over BytesIO is not
-    │       │       thread-safe for concurrent seeks/reads)
-    │       │
-    │       ├── Write to a UNIQUE temp file (uuid name in the system temp dir)
-    │       │
-    │       ├── read_metadata(temp).has_metadata — Check for IGMD (single parse)
-    │       │
-    │       ├── If IGMD found:
-    │       │       └── Copy to "{subdir_name}-{original_name}" in the subdirectory
-    │       │
-    │       └── Delete temp file (finally)
-    │
-    ├── If no IGMD found: create empty subdirectory
-    └── Progress bar via tqdm
+process_files()
+    └── process_archives(archive_paths, dest_dir, scan_dir)
+            └── ProcessPoolExecutor(max_workers = max(4, min(16, cpu_count)))
+                    └── per archive: process_archive_worker() in its own process
+                            │
+                            ├── Open archive from its PATH (zipfile/rarfile —
+                            │       no whole-archive BytesIO, a 5 GB CBZ needs
+                            │       no 5 GB of RAM)
+                            ├── Create output subdirectory
+                            │       └── `-N` suffix if name contains "merged" or "chapter"
+                            │
+                            ├── For each image member (sequential within the
+                            │       process — single reader, no locking):
+                            │       ├── archive.read(name)
+                            │       ├── read_metadata_bytes(content).has_metadata
+                            │       │       (in-memory parse — no temp file)
+                            │       └── If IGMD: copy to "{subdir_name}-{original_name}"
+                            │
+                            └── tqdm progress bar per archive
 ```
+
+A single archive runs in-process (skips the process-spawn cost).
 
 ### Phase 4: Non-IGMD Logging (Optional)
 
@@ -158,25 +152,42 @@ log_non_igmd_files(file_path, scanner, log_file, dest_dir, scan_dir)
 
 ## Concurrency Model
 
-### Async I/O (Primary)
+### Process Pool for Archives (Primary)
 
-The pipeline uses Python's `asyncio` for concurrent I/O operations:
-
-```python
-# All file processing tasks gathered for concurrent execution
-tasks = [process_image(...), process_archive(...), ...]
-await asyncio.gather(*tasks)
-```
-
-### Async to Sync Bridge
-
-For blocking operations (zipfile/rarfile read, PIL image open), the tool uses `asyncio.to_thread()`:
+Archives dominate scan time (a 3,201-page CBZ is most of a typical run), and the
+PIL parse is CPU-bound — serialized by the GIL across threads. So each archive
+runs end-to-end in its own **worker process**:
 
 ```python
-async def extract_image_from_archive(archive, name, read_lock):
-    async with read_lock:                      # shared archive object: one reader at a time
-        return await asyncio.to_thread(archive.read, name)
+workers = max(4, min(16, os.cpu_count() or 4))
+with ProcessPoolExecutor(max_workers=workers) as pool:
+    list(pool.map(process_archive_worker, [(p, dest_dir, scan_dir) for p in archive_paths]))
 ```
+
+A single archive runs in-process (the spawn cost is not worth it for one).
+
+### Async I/O for Loose Images
+
+Loose images keep the `asyncio` + `aiofiles` pipeline: all image tasks are
+gathered, and blocking work (PIL open, file copy) runs on the default thread
+pool via `asyncio.to_thread()`:
+
+```python
+await asyncio.gather(*image_tasks)
+```
+
+### Measured throughput (24-core box, 30 CBZs / 36,433 images, warm cache)
+
+| Pipeline | Wall time | Throughput |
+|----------|-----------|------------|
+| Single-threaded (sequential) | 208–244 s | 149–175 img/s |
+| Async, in-process (old archive path) | 168–181 s | 202–217 img/s |
+| **Process pool + in-memory parse (current)** | **5.3–5.4 s** | **6,700–6,900 img/s** |
+
+All four pipeline variants extracted the identical 21,508 IGMD files. The two
+biggest levers were (1) worker *processes* for the CPU-bound parse (GIL-free)
+and (2) `read_metadata_bytes` — parsing the member bytes directly instead of
+writing each image to a temp file, reading it back, and deleting it.
 
 ### Test Benchmarks (`test_cbz_performance.py`)
 
@@ -297,15 +308,15 @@ output: output_dir/Chapter-2/
 | Missing exiftool | `check_requirements()` → `sys.exit(1)` |
 | Scan/dest same path | `validate_directories()` → `sys.exit(1)` |
 | Log file inside scan/dest | `validate_directories()` → `sys.exit(1)` |
-| Archive read error | Caught in `process_image_in_archive()` → `debug()` |
-| PNG parsing error | Caught in `_read_png_metadata()` → `print()` |
-| EXIF parsing error | Caught in `_read_jpeg_metadata()` → `print()` |
+| Archive member read error | Caught in `process_archive_worker()` → `debug()` (one bad member doesn't abort the archive) |
+| PNG parsing error | Caught in `_parse_png_info()` → `print()` |
+| EXIF parsing error | Caught in `_parse_exif_info()` → `print()` |
 
 ## Key Design Decisions
 
-1. **Async-first for I/O**: `asyncio` + `aiofiles` for concurrent file scanning
-2. **Extract-to-temp for archives**: each CBZ/CBR image is written to a **unique** temp file (uuid, system temp dir), scanned, then deleted — the temp path is unique per task so parallel images never clobber each other
-3. **Locked archive reads**: the ZipFile/RarFile object over `BytesIO` is shared by all member tasks; member reads are serialized with an `asyncio.Lock` (concurrent seeks on one file object corrupt reads — observed as `BadRarFile` on CBRs) while the slow metadata scan stays parallel
+1. **Process pool for archives**: one worker process per CBZ/CBR — PIL parsing is CPU-bound and GIL-serialized across threads, so processes give true parallelism (measured ~40x the old single-threaded pipeline)
+2. **In-memory member parse**: `read_metadata_bytes()` parses the member bytes directly — no temp file per image (saves a write, a read and a delete per member)
+3. **Path-based archive opens**: the worker opens the CBZ/CBR from its file path — a 5 GB archive does not need 5 GB of RAM (no whole-archive `BytesIO`)
 4. **Single parse per image**: `read_metadata()` runs once; the result's `has_metadata` property is the detection predicate (no second pass)
 5. **Stateless parser classes**: one small class per metadata family with static methods — clean 1:1 mapping to the planned Java port
 6. **Empty subdirectories for no-IGMD archives**: Preserves mapping between input archives and output directories

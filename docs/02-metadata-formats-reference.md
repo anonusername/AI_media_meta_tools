@@ -241,8 +241,8 @@ Extracted: prompt, negative prompt, model, seed, steps, CFG, sampler, size, clip
 | PNG | `.png` | PNG text chunks | Full — `parameters`, `prompt`, `workflow`, `generation_data`, `description`, `comment`, plus `software`/`title`/`author` as detection context |
 | JPEG | `.jpg`, `.jpeg` | EXIF UserComment | Full — A1111 strings, ComfyUI API/legacy JSON, SwarmUI JSON, plain text |
 | WebP | `.webp` | EXIF UserComment | Same path as JPEG (PIL EXIF on WebP) |
-| CBZ | `.cbz` | Archive extraction + per-image scan | Members read from memory (locked), each scanned |
-| CBR | `.cbr` | Archive extraction + per-image scan | Same as CBZ via `rarfile` |
+| CBZ | `.cbz` | Worker process + in-memory parse | One process per archive; members parsed via `read_metadata_bytes` (no temp file) |
+| CBR | `.cbr` | Worker process + in-memory parse | Same as CBZ via `rarfile` |
 
 EXIF UserComment decoding honours the charset markers (`UNICODE\x00\x00` / `UNICODE\x00` → UTF-16LE, `ASCII\x00` → ASCII, UTF-16 BOMs) with UTF-8/UTF-16LE fallback.
 
