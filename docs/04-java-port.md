@@ -23,7 +23,7 @@ Decisions (agreed 2026-11-29):
 - [x] Rewrite `.gitignore` (Python + Java + testdata, ~30 lines)
 - [x] `testdata/README.md` (committed vs ignored)
 - [x] Update path references: CLAUDE.md (incl. new Reference-Docs section), docs/01–03
-- [ ] Update path references: README.md
+- [x] Update path references: README.md
 
 ## Phase 1 — Oracle
 
@@ -41,17 +41,30 @@ Decisions (agreed 2026-11-29):
 
 ## Phase 2 — Java scaffold & port
 
-- [ ] `java/pom.xml` (Maven, Java 21, picocli, junrar, JUnit 5, shade plugin)
-- [ ] 1:1 class port: FileParameters, MetaFormat, FileType, TextNormalizer, MetadataFormatDetector, A1111Parser, ComfyUIParser, NovelAIParser, SwarmUIParser, ImageGenerationMetadata, MetadataScanner, ModelScanner, HashFunctions
-- [ ] `MetadataReader` seam: swappable PNG / EXIF / RAR backends
-- [ ] CLI `Main` (picocli) mirroring `find_extract_IGMD.py` flags
-- [ ] JUnit suite reading `testdata/expected/samples.json` — all samples pass
+- [x] `java/pom.xml` (Maven, Java 21, picocli, junrar, unrar5j, JUnit 5, shade plugin)
+- [x] 1:1 class port: FileParameters, MetaFormat, FileType, TextNormalizer, MetadataFormatDetector, A1111Parser, ComfyUIParser, NovelAIParser, SwarmUIParser, ImageGenerationMetadata, MetadataScanner, ModelScanner, HashFunctions (+ `io/` readers, `archive/` readers, `cli/Main`) — 26 source files
+- [x] Reader seam: `io/ReaderConfig` (swappable PNG / EXIF backends via `-Digmd.png` / `-Digmd.exif`) + `archive/ArchiveReader` (swappable RAR backend)
+- [x] CLI `Main` (picocli) mirroring `find_extract_IGMD.py` flags
+- [x] JUnit suite reading `testdata/expected/samples.json` — all 15 samples pass + 4 direct parser checks (`mvn test`: 5/5 green)
+- [x] Live check: local CBZ/CBR corpus — Python 3,417 files = Java 3,417 files, **byte-identical** (incl. RAR5 CBR); sample gallery 13 IGMD + 2 negatives, sets equal
+
+Notes from the first full compile + live run:
+
+- **RAR5 is the trap**: the corpus CBR is RAR5 (`Rar!\x1A\x07\x01`). junrar 7.5.5 (com.github.junrar) is
+  RAR4-only (`UnsupportedRarV5Exception`), and — despite widespread belief — **Commons Compress ships
+  no RAR decompressor at all** (its `archivers/` packages are ar/arj/cpio/dump/jar/sevenz/tar/zip;
+  verified against the sha1-matching 1.26.2 jar and master source). RAR5 goes through
+  **unrar5j** `io.github.realburst:unrar5j:v2.0.4` (pure Java, RAR4+RAR5, Apache-2.0, zero deps);
+  RAR4 stays on junrar. `RarArchive` dispatches on the magic bytes.
+- Jackson `readTree` tolerates trailing garbage out of the box (equivalent to Python `raw_decode`),
+  so `ComfyUIParser.tryJson` needs only the strict attempt + the truncation-salvage loop.
+- All integral `FileParameters` fields are `Long` (Python `int` is unbounded; 64-bit seeds).
 
 ## Phase 3 — Library A/B (lock deps on evidence)
 
 - [ ] PNG: manual chunk walker vs TwelveMonkeys
 - [ ] EXIF: manual APP1/IFD walk vs metadata-extractor (vs Commons Imaging if quick)
-- [ ] RAR: junrar vs Commons Compress (correctness on the real CBR first, then timing)
+- [ ] RAR: junrar (RAR4) vs unrar5j for RAR4 (RAR5 has no choice — only unrar5j works); timing on the real CBR
 - [ ] 30-CBZ benchmark (warm cache, extraction-count parity) — record numbers below
 - [ ] Lock the winners; losers stay behind the seam
 
@@ -69,11 +82,11 @@ Decisions (agreed 2026-11-29):
 |---|---|---|
 | PNG | manual / TwelveMonkeys | |
 | EXIF | manual / metadata-extractor | |
-| RAR | junrar / Commons Compress | |
+| RAR | junrar (RAR4) / unrar5j (RAR4+RAR5) | |
 
-### Parity (fill in Phase 4)
+### Parity (live check, Phase 2)
 
 | Corpus | Python | Java | Match |
 |---|---|---|---|
-| samples (committed) | | | |
-| cbz bulk (local) | | | |
+| samples gallery (committed, 17 files) | 13 IGMD + 2 negatives | 13 IGMD + 2 negatives | equal sets |
+| cbz/cbr bulk (local, 5 archives + loose) | 3,417 files | 3,417 files | **byte-identical** |
