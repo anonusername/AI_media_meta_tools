@@ -54,6 +54,8 @@ cover/
 Test_Tagged_Images/
 Test_CBZs/
 output_directory/
+Example Files/
+scan_for_metadata/file_scan_with_exiftool.txt
 
 
 # Translations

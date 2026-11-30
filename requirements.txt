@@ -1,0 +1,4 @@
+aiofiles==25.1.0
+pillow==12.2.0
+rarfile==4.2
+tqdm==4.67.3
