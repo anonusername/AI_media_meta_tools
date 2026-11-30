@@ -16,14 +16,16 @@ public final class ReaderConfig {
 
     public static PngTextReader pngTextReader() {
         return switch (prop("igmd.png", "manual")) {
-            // case "twelvemonkeys" -> new TwelveMonkeysPngReader();   // Phase 3
+            // TwelveMonkeys ships no PNG plugin (it delegates PNG to the JDK),
+            // so the library candidate is the JDK ImageIO PNG reader.
+            case "imageio" -> new ImageIoPngTextReader();
             default -> new ManualPngTextReader();
         };
     }
 
     public static ExifUserCommentReader exifUserCommentReader() {
         return switch (prop("igmd.exif", "manual")) {
-            // case "metadata-extractor" -> new MetadataExtractorExifReader();   // Phase 3
+            case "metadata-extractor" -> new MetadataExtractorExifReader();
             default -> new ManualExifReader();
         };
     }

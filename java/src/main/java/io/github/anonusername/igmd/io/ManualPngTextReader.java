@@ -107,7 +107,15 @@ public final class ManualPngTextReader implements PngTextReader {
         out.put(key, value);
     }
 
-    /** iTXt: keyword \0 flag method lang \0 translated-keyword \0 text (UTF-8, optionally zlib). */
+    /**
+     * iTXt: keyword \0 compression-flag compression-method lang \0 translated-keyword \0 text
+     * (UTF-8, optionally zlib).
+     *
+     * <p>The language tag begins at {@code nul + 3} (right after flag + method). It may be
+     * empty, in which case the terminator is the byte at {@code nul + 3}; starting the search
+     * at {@code nul + 4} (an earlier bug) skips that terminator and mis-parses empty-language
+     * iTXt chunks — exactly the case the bulk corpus's NovelAI-via-iTXt PNGs hit.
+     */
     private static void addItxt(Map<String, String> out, byte[] data, int body, int length) {
         int nul = indexOfNul(data, body, body + length);
         if (nul < 0 || nul + 4 > body + length) {
@@ -115,12 +123,11 @@ public final class ManualPngTextReader implements PngTextReader {
         }
         String key = new String(data, body, nul - body, StandardCharsets.ISO_8859_1).toLowerCase(Locale.ROOT);
         int flag = data[nul + 1] & 0xFF;
-        int cursor = nul + 4;
-        int langEnd = indexOfNul(data, cursor, body + length);
+        int langEnd = indexOfNul(data, nul + 3, body + length);
         if (langEnd < 0) {
             return;
         }
-        cursor = langEnd + 1;
+        int cursor = langEnd + 1;
         int tkeyEnd = indexOfNul(data, cursor, body + length);
         if (tkeyEnd < 0) {
             return;

@@ -82,6 +82,42 @@ class ParserUnitTest {
     }
 
     @Test
+    @DisplayName("iTXt with empty language tag is parsed (Java-only regression)")
+    void itxtEmptyLanguageTag() {
+        // Minimal PNG: IHDR + iTXt("Comment", uncompressed, EMPTY language tag, empty translated
+        // keyword) + IEND. Mirrors the bulk-corpus NovelAI-via-iTXt PNGs that the Phase 3 A/B
+        // caught (manual walker off-by-one: 21,504 vs 21,508). Not in the Python oracle because
+        // PIL handles iTXt natively; this guards the Java manual reader.
+        java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+        png.writeBytes(new byte[]{(byte) 0x89, 'P', 'N', 'G', (byte) 0x0D, (byte) 0x0A, (byte) 0x1A, (byte) 0x0A});
+        byte[] ihdr = new byte[]{0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0};
+        writeChunk(png, "IHDR", ihdr);
+        java.io.ByteArrayOutputStream d = new java.io.ByteArrayOutputStream();
+        d.writeBytes("Comment".getBytes(StandardCharsets.ISO_8859_1));
+        d.write(0);   // keyword terminator
+        d.write(0);   // compression flag (uncompressed)
+        d.write(0);   // compression method
+        d.write(0);   // language tag: EMPTY
+        d.write(0);   // translated keyword: EMPTY
+        d.writeBytes("hello world".getBytes(StandardCharsets.UTF_8));
+        writeChunk(png, "iTXt", d.toByteArray());
+        writeChunk(png, "IEND", new byte[0]);
+
+        Map<String, String> info = new ManualPngTextReader().readTextChunks(png.toByteArray());
+        assertEquals("hello world", info.get("comment"), "iTXt with empty language tag not parsed");
+    }
+
+    private static void writeChunk(java.io.ByteArrayOutputStream png, String type, byte[] data) {
+        png.write((data.length >>> 24) & 0xFF);
+        png.write((data.length >>> 16) & 0xFF);
+        png.write((data.length >>> 8) & 0xFF);
+        png.write(data.length & 0xFF);
+        png.writeBytes(type.getBytes(StandardCharsets.US_ASCII));
+        png.writeBytes(data);
+        png.writeBytes(new byte[]{0, 0, 0, 0});  // CRC unvalidated by the reader
+    }
+
+    @Test
     @DisplayName("mojibake round-trip: byte-swap corruption is restored exactly")
     void mojibakeRoundTrip() {
         String original = "The 17-year-old schoolgirl ~ cute (tag:1.2) \u00e9\u00f1 \u597d";

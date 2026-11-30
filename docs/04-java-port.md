@@ -60,13 +60,48 @@ Notes from the first full compile + live run:
   so `ComfyUIParser.tryJson` needs only the strict attempt + the truncation-salvage loop.
 - All integral `FileParameters` fields are `Long` (Python `int` is unbounded; 64-bit seeds).
 
-## Phase 3 — Library A/B (lock deps on evidence)
+## Phase 3 — Library A/B (lock deps on evidence) — DONE 2026-11-30
 
-- [ ] PNG: manual chunk walker vs TwelveMonkeys
-- [ ] EXIF: manual APP1/IFD walk vs metadata-extractor (vs Commons Imaging if quick)
-- [ ] RAR: junrar (RAR4) vs unrar5j for RAR4 (RAR5 has no choice — only unrar5j works); timing on the real CBR
-- [ ] 30-CBZ benchmark (warm cache, extraction-count parity) — record numbers below
-- [ ] Lock the winners; losers stay behind the seam
+Protocol: same 30-CBZ hardlink set (25.4 GB, 21,508 expected extractions), warm OS cache via a
+discarded warmup run, fresh process per run. All four Java combos and the Python baseline hit
+21,508 on every run (14/14 runs).
+
+- [x] PNG: manual chunk walker vs JDK `ImageIO` (TwelveMonkeys ships **no** PNG plugin — it
+      delegates PNG to the JDK; verified on the Maven Central directory listing, so the library
+      candidate is the JDK reader behind `-Digmd.png=imageio`)
+- [x] EXIF: manual APP1/IFD walk vs metadata-extractor 2.22.0 (`-Digmd.exif=metadata-extractor`)
+- [x] RAR: junrar vs unrar5j on RAR4 — 7-Zip 25.01 dropped RAR creation and the G: corpus has no
+      RAR4 CBR, so a synthetic 40-entry **stored** RAR4 (21 MB) was hand-built (`make_rar4.py`);
+      RAR5 has no choice (only unrar5j works)
+- [x] 30-CBZ benchmark (warm cache, extraction-count parity) — numbers in Results below
+- [x] Lock the winners; losers stay behind the seam
+
+**The A/B caught a real bug.** First bench run: manual reader 21,504, ImageIO 21,508. Four
+NovelAI-via-iTXt PNGs in the bulk corpus use iTXt with an **empty language tag**; the manual
+walker started its language-tag search at `nul+4` instead of `nul+3` (flag + method are two
+bytes), mis-parsed the terminator and dropped the whole chunk. The committed sample gallery only
+exercises tEXt, so the oracle never saw it. Fixed + synthetic-PNG regression test
+(`ParserUnitTest.itxtEmptyLanguageTag`).
+
+**ImageIO backend gotchas** (both fixed in `ImageIoPngTextReader`): the text entries appear in
+the PNG-specific `javax_imageio_png_1.0` tree (`tEXt`/`zTXt`/`iTXt` containers with
+keyword/value entry nodes) and that tree loses its text entries if the reader input is set
+forward-only (`setInput(iis, true, true)`); plain `setInput(iis)` is required.
+
+**RAR4 facts learned** (needed to hand-build the micro-bench archive, verified against junrar
+7.5.5 source + its own DOS-authored fixtures):
+
+- FIL header field order: `PackedSize UnpSize HostOS FileCRC DOS-time UnpVer UnpMethod
+  NameSize FileAttr [HighPackSize HighUnpSize iff flag 0x0100] FileName`; header CRC = low 16
+  bits of CRC32 over `type..end`; `HeaderSize` includes the leading CRC field.
+- END header: fixed magic CRC **0x3DC4** (not computed) and flags **0x4000** — junrar
+  `EndArcHeader.isValid()` checks both.
+- A **stored** RAR4 entry is `UnpVer=20, UnpMethod=0x30` (not 15/0 — junrar's own
+  `rar20-password-stored.rar`, authored with the original DOS RAR 2.06 binary, proves it; this
+  is the case `Unpack.doUnpack`'s `0x30` check exists for). With 15/0, junrar feeds raw bytes
+  to the LZ decoder and dies with AIOOBE.
+- unrar5j on RAR4: `Rar5Reader.read()` returns `false` → 0 entries, a **silent miss**. Safe only
+  because `RarArchive` dispatches on magic bytes.
 
 ## Phase 4 — Parity gate
 
@@ -76,17 +111,44 @@ Notes from the first full compile + live run:
 
 ## Results
 
-### Library A/B (fill in Phase 3)
+### Library A/B (Phase 3, 2026-11-30)
 
 | Component | Candidate | Result |
 |---|---|---|
-| PNG | manual / TwelveMonkeys | |
-| EXIF | manual / metadata-extractor | |
-| RAR | junrar (RAR4) / unrar5j (RAR4+RAR5) | |
+| PNG | manual chunk walker | **LOCKED (default)** — correct, fastest; but the A/B caught its empty-language-iTXt bug (21,504 vs 21,508), now fixed + regression-tested |
+| PNG | JDK `ImageIO` (`-Digmd.png=imageio`; TwelveMonkeys has no PNG plugin) | correct, but ~4× slower (median 25.9 s vs 6.97 s on the 30-CBZ set); stays behind the seam |
+| EXIF | manual APP1/IFD walk | **LOCKED (default)** — correct; on par with metadata-extractor (median 6.97 vs 6.76 s, within noise) with zero added deps |
+| EXIF | metadata-extractor 2.22.0 (`-Digmd.exif=metadata-extractor`) | correct (raw-byte `getObject(0x9286)` = manual reader); stays behind the seam |
+| RAR (RAR5) | unrar5j v2.0.4 | **LOCKED — only option** (junrar throws `UnsupportedRarV5Exception`) |
+| RAR (RAR4) | junrar 7.5.5 | **LOCKED** — synthetic 21 MB stored RAR4: 40/40 files byte-identical vs Python oracle, 0.55 s |
+| RAR (RAR4) | unrar5j v2.0.4 | `read()` → `false`, 0 entries (**silent miss**); safe only under magic-byte dispatch, which is the default |
 
-### Parity (live check, Phase 2)
+`mvn test` is green in all four backend combos (6/6 incl. the new iTXt regression test); the
+sample gallery yields the identical 13-file set in all four combos (live check).
+
+### 30-CBZ benchmark (warm OS cache, fresh process per run, 2026-11-30)
+
+All runs extract **21,508** files (parity count). Set: 30 CBZs, 25,416 MB hardlinked, 24-core
+machine, JDK 22.0.2 / Python 3.12.10.
+
+| Implementation | min | median | max |
+|---|---|---|---|
+| Python (reference, 2 runs) | 5.14 s | 5.18 s | 5.22 s |
+| Java, manual/manual (default) | 6.38 s | 6.97 s | 7.12 s |
+| Java, manual/metadata-extractor | 6.37 s | 6.76 s | 7.44 s |
+| Java, imageio/manual | 25.27 s | 25.89 s | 27.47 s |
+| Java, imageio/metadata-extractor | 26.12 s | 27.09 s | 28.24 s |
+
+Read: Java's default config is ~1.35× the Python reference on this corpus — the gap is process
+startup + per-file overhead, not the readers (swapping either reader moves the total <0.2 s;
+the ImageIO PNG backend costs ~19 s on its own). Python's 21,508-file run is dominated by
+archive-member parsing, where Java's `ProcessPool`-equivalent (worker threads) is close behind.
+
+### Parity (live check)
 
 | Corpus | Python | Java | Match |
 |---|---|---|---|
-| samples gallery (committed, 17 files) | 13 IGMD + 2 negatives | 13 IGMD + 2 negatives | equal sets |
+| samples gallery (committed, 17 files) | 13 IGMD + 2 negatives | 13 IGMD + 2 negatives (all 4 backend combos) | equal sets |
 | cbz/cbr bulk (local, 5 archives + loose) | 3,417 files | 3,417 files | **byte-identical** |
+| 30-CBZ bench set | 21,508 files | 21,508 files (all 4 backend combos, every run) | **equal counts** |
+| synthetic RAR4 (40 stored IGMD images) | 40 files | 40 files (junrar / auto) | **byte-identical** |

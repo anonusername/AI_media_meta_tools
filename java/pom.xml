@@ -55,6 +55,14 @@
       <version>1.7.32</version>
     </dependency>
 
+    <!-- A/B candidate (Phase 3): EXIF backend. PNG A/B uses the JDK built-in
+         PNG reader — TwelveMonkeys ships no PNG plugin (it delegates PNG to the JDK). -->
+    <dependency>
+      <groupId>com.drewnoakes</groupId>
+      <artifactId>metadata-extractor</artifactId>
+      <version>2.22.0</version>
+    </dependency>
+
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter</artifactId>

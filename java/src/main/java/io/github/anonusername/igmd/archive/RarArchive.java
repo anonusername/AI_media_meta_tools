@@ -139,6 +139,12 @@ final class RarArchive implements Archive {
     private final Archive delegate;
 
     RarArchive(Path path) throws IOException {
+        // Phase 3 A/B override: -Digmd.rar=auto (default) | junrar | unrar5j
+        String force = System.getProperty("igmd.rar", "auto");
+        if (!"auto".equals(force)) {
+            this.delegate = "unrar5j".equals(force) ? new Rar5(path) : new Rar4(path);
+            return;
+        }
         byte[] head = new byte[8];
         int n = 0;
         try (InputStream in = Files.newInputStream(path)) {
