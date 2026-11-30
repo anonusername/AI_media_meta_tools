@@ -8,14 +8,18 @@ This document explains the architecture of the IGMD scanning tool and how the sc
 find_extract_IGMD.py (CLI)
     │
     ├── scan_for_metadata/diffusion_scanner.py (Library Layer)
-    │       ├── ImageGenerationMetadata — Core scanner
+    │       ├── ImageGenerationMetadata — entry point (read_metadata / contains_image_generation_metadata)
+    │       ├── MetadataFormatDetector — picks the parser from chunk contents
+    │       ├── A1111Parser / ComfyUIParser / NovelAIParser / SwarmUIParser
+    │       ├── TextNormalizer — EXIF charset decoding + UTF-16 mojibake repair
+    │       ├── FileParameters — result POJO
     │       ├── MetadataScanner — File discovery utilities
-    │       └── ModelScanner — Model file scanner
+    │       └── ModelScanner / HashFunctions — Model file scanner + hashing
     │
-    ├── PNG → PIL/PngImagePlugin — Read PNG text chunks
-    ├── JPEG → PIL/ExifTags — Read EXIF UserComment
-    ├── ZIP (CBZ) → zipfile — Archive extraction
-    └── RAR (CBR) → rarfile — Archive extraction
+    ├── PNG → PIL — Read PNG text chunks
+    ├── JPEG/WebP → PIL ExifTags — Read EXIF UserComment
+    ├── ZIP (CBZ) → zipfile — Archive extraction (in memory, locked reads)
+    └── RAR (CBR) → rarfile — Archive extraction (in memory, locked reads)
 ```
 
 ## Layered Architecture
@@ -32,15 +36,19 @@ The command-line interface orchestrates the entire scanning workflow. It is resp
 
 ### Layer 2: Library (`scan_for_metadata/diffusion_scanner.py`)
 
-The core library layer provides:
+The core library layer is intentionally a set of small **stateless classes (static methods only)** so each maps 1:1 to a Java class in the planned port:
 
-- **`ImageGenerationMetadata`** — Static methods for file type detection and metadata extraction
-- **`MetadataScanner`** — File listing and batch scanning utilities
-- **`ModelScanner`** — Model file (.ckpt/.safetensors) scanning with hash computation
-- **`FileParameters`** — Data container for extracted metadata fields
-- **`HashFunctions`** — MD5 (partial) and SHA256 hashing utilities
-- **`MetaFormat`** — Enum of supported IGMD formats
-- **`FileType`** — Enum of supported file types
+- **`ImageGenerationMetadata`** — entry point: `read_metadata(path) -> FileParameters`, `contains_image_generation_metadata(path) -> bool`
+- **`MetadataFormatDetector`** — detects the format from normalized chunk text
+- **`A1111Parser`** — A1111/Civitai "Key: Value" parameter strings
+- **`ComfyUIParser`** — NovelAI `generation_data`, ComfyUI API workflows (incl. AIR resource-stack), legacy lightgraph workflows
+- **`NovelAIParser`** — NovelAI API-style JSON (negative prompt in `uc`)
+- **`SwarmUIParser`** — SwarmUI `sui_image_params`
+- **`TextNormalizer`** — EXIF UserComment charset decoding + UTF-16 byte-swap mojibake repair
+- **`FileParameters`** — result POJO (with a `has_metadata` property)
+- **`MetadataScanner`** — file listing and batch scanning utilities
+- **`ModelScanner` / `HashFunctions`** — model file (.ckpt/.safetensors) scanning and hashing
+- **`MetaFormat` / `FileType`** — enums
 
 ### Layer 3: External Libraries
 
@@ -73,26 +81,28 @@ The scanner recursively walks the `--scan_dir` directory tree, classifying each 
 For individual image files:
 
 ```
-process_image(file_path, dest_dir, scanner)
+process_image(file_path, dest_dir, scan_dir, scanner)
     │
-    ├── ImageGenerationMetadata.read_metadata(file_path)
+    ├── ImageGenerationMetadata.read_metadata(file_path)   ← single parse
     │       │
     │       ├── get_file_type() — Magic byte detection
     │       │       ├── PNG: `\x89PNG` header
     │       │       ├── JPEG: `\xFF\xD8\xFF` header
     │       │       └── WebP: `RIFF....WEBP` header
     │       │
-    │       └── _read_png_metadata() or _read_jpeg_metadata()
-    │               ├── PNG: Read PNG `info` dict for `parameters`/`prompt`/`workflow`
-    │               └── JPEG: Read EXIF `UserComment` field
+    │       └── _read_png_metadata() or _read_exif_metadata()
+    │               ├── PNG: Read PNG `info` dict for parameters/prompt/workflow/
+    │               │        generation_data/description/comment/software/title/author,
+    │               │        normalize each (BOM/NUL/mojibake), detect format, run parser
+    │               └── JPEG/WebP: Read EXIF UserComment (any IFD), decode charset,
+    │                       normalize, then JSON (ComfyUI/SwarmUI) or A1111 parse
     │
-    ├── ImageGenerationMetadata.contains_image_generation_metadata(file_path)
-    │       │
-    │       └── Check any of: prompt, negative_prompt, sampler, seed, cfg_scale,
-    │               model, model_hash, width, height, parameters
+    ├── file_params.has_metadata
+    │       └── True when any of: prompt, negative_prompt, sampler, seed, cfg_scale,
+    │           model, model_hash, steps, width, height, parameters, loras
     │
     └── If IGMD found:
-            └── Copy file to dest_dir (preserving original filename)
+            └── Copy file to dest_dir mirroring the source path
 ```
 
 ### Phase 3: Archive Processing (CBZ/CBR)
@@ -112,16 +122,18 @@ process_archive(file_path, dest_dir, scanner)
     │
     ├── For each image: process_image_in_archive() [parallel]
     │       │
-    │       ├── extract_image_from_archive() — Extract to BytesIO
+    │       ├── extract_image_from_archive() — read member (serialized with an
+    │       │       asyncio.Lock: the shared ZipFile/RarFile over BytesIO is not
+    │       │       thread-safe for concurrent seeks/reads)
     │       │
-    │       ├── Write to temp file (temp_image in output dir)
+    │       ├── Write to a UNIQUE temp file (uuid name in the system temp dir)
     │       │
-    │       ├── contains_image_generation_metadata() — Check for IGMD
+    │       ├── read_metadata(temp).has_metadata — Check for IGMD (single parse)
     │       │
     │       ├── If IGMD found:
-    │       │       └── Rename to "{subdir_name}-{original_name}"
+    │       │       └── Copy to "{subdir_name}-{original_name}" in the subdirectory
     │       │
-    │       └── Delete temp file
+    │       └── Delete temp file (finally)
     │
     ├── If no IGMD found: create empty subdirectory
     └── Progress bar via tqdm
@@ -161,8 +173,9 @@ await asyncio.gather(*tasks)
 For blocking operations (zipfile/rarfile read, PIL image open), the tool uses `asyncio.to_thread()`:
 
 ```python
-async def extract_image_from_archive(archive, name):
-    return await asyncio.to_thread(archive.read, name)
+async def extract_image_from_archive(archive, name, read_lock):
+    async with read_lock:                      # shared archive object: one reader at a time
+        return await asyncio.to_thread(archive.read, name)
 ```
 
 ### Test Benchmarks (`test_cbz_performance.py`)
@@ -182,36 +195,39 @@ Four parallelization strategies are benchmarked:
 
 ```
 PIL.Image.open(file_path)
-    └── isinstance(image, PngImageFile)
-            └── image.info.items()
-                    ├── "parameters" → Full A1111 parameter string
-                    ├── "prompt" → Prompt text (NovelAI, Fooocus)
-                    └── "workflow" → ComfyUI JSON workflow
+    └── image.info.items()  (keys lowercased)
+            ├── "parameters"      → A1111 string / SwarmUI JSON
+            ├── "prompt"          → A1111 string / ComfyUI API workflow JSON
+            ├── "workflow"        → ComfyUI legacy workflow JSON
+            ├── "generation_data" → NovelAI ComfyUI plugin JSON
+            ├── "description"     → NovelAI bare PNG prompt
+            ├── "comment"         → NovelAI API JSON
+            └── "software"/"title"/"author" → detection context
+                    │
+                    ├── TextNormalizer.normalize() on every value
+                    ├── MetadataFormatDetector.detect() → MetaFormat
+                    └── dispatch to the matching parser (A1111Parser / ComfyUIParser /
+                        NovelAIParser / SwarmUIParser); last resort keeps raw text
 ```
 
-### JPEG Detection
+### JPEG/WebP Detection
 
 ```
-PIL.Image.open(file_path)._getexif()
-    └── exif_data[tag] where tag == "UserComment"
-            └── Decode bytes → string
-                    └── Stored in FileParameters.prompt
+PIL.Image.open(file_path)
+    └── getexif().get_ifd(Exif/IFD1/0)[0x9286]   → raw UserComment bytes
+            └── TextNormalizer.decode_user_comment()  (UNICODE/ASCII markers, BOMs)
+                    └── TextNormalizer.normalize()   (NULs, leaked marker word, mojibake)
+                            ├── starts with "{" → ComfyUI API workflow / SwarmUI JSON?
+                            ├── ≥2 A1111 markers → A1111Parser
+                            └── otherwise → plain text kept as prompt
 ```
 
 ### IGMD Validation
 
 ```python
 has_metadata = any([
-    prompt,
-    negative_prompt,
-    sampler,
-    seed,
-    cfg_scale,
-    model,
-    model_hash,
-    width,
-    height,
-    parameters  # ComfyUI workflow JSON
+    prompt, negative_prompt, sampler, seed, cfg_scale,
+    model, model_hash, steps, width, height, parameters, loras,
 ])
 ```
 
@@ -250,14 +266,20 @@ output: output_dir/Chapter-2/
 ```
 .
 ├── find_extract_IGMD.py              # CLI entry point
+├── requirements.txt                  # Pinned dependencies
+├── CLAUDE.md                         # Agent guidance
 ├── scan_for_metadata/
-│   ├── diffusion_scanner.py          # Core library
+│   ├── diffusion_scanner.py          # Core library (1:1 Java-portable classes)
+│   ├── test_example_files.py         # Canonical Example Files regression
+│   ├── test_new_formats.py           # One sample per non-A1111 format
+│   ├── test_scan_tagged_images.py    # Ground truth vs SexyTagsExif.txt
 │   ├── test_diffusion_single_file.py # Single file test
 │   ├── test_diffusion_scan_directory.py # Directory test
 │   └── test_cbz_performance.py       # Performance benchmark
-├── Test_CBZs/                        # Test CBZ/CBR files
+├── Example Files/                    # Canonical test images (git-ignored)
+├── Test_CBZs/                        # Test CBZ/CBR files (git-ignored)
 │   └── local/                        # Local test copies
-├── Test_Tagged_Images/               # Tagged test images
+├── Test_Tagged_Images/               # Tagged test images (git-ignored)
 │   └── SexyTagsExif.txt              # Reference metadata
 ├── utilities_image_and_CBZ_management/
 │   └── gather_loose_images_to_cbz.sh # CBZ creation utility
@@ -282,8 +304,11 @@ output: output_dir/Chapter-2/
 ## Key Design Decisions
 
 1. **Async-first for I/O**: `asyncio` + `aiofiles` for concurrent file scanning
-2. **Extract-to-temp for archives**: CBZ/CBR images written to temp file, scanned, then deleted — avoids holding entire archive in memory
-3. **Empty subdirectories for no-IGMD archives**: Preserves mapping between input archives and output directories
-4. **Numbered suffixes for merged/chapter**: Prevents directory collisions in output
-5. **Magic byte detection**: Reliable file type detection regardless of extension
-6. **`any()` validation**: IGMD detection is permissive — any non-None field triggers detection
+2. **Extract-to-temp for archives**: each CBZ/CBR image is written to a **unique** temp file (uuid, system temp dir), scanned, then deleted — the temp path is unique per task so parallel images never clobber each other
+3. **Locked archive reads**: the ZipFile/RarFile object over `BytesIO` is shared by all member tasks; member reads are serialized with an `asyncio.Lock` (concurrent seeks on one file object corrupt reads — observed as `BadRarFile` on CBRs) while the slow metadata scan stays parallel
+4. **Single parse per image**: `read_metadata()` runs once; the result's `has_metadata` property is the detection predicate (no second pass)
+5. **Stateless parser classes**: one small class per metadata family with static methods — clean 1:1 mapping to the planned Java port
+6. **Empty subdirectories for no-IGMD archives**: Preserves mapping between input archives and output directories
+7. **Numbered suffixes for merged/chapter**: Prevents directory collisions in output
+8. **Magic byte detection**: Reliable file type detection regardless of extension
+9. **`any()` validation**: IGMD detection is permissive — any non-None metadata field triggers detection

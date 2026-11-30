@@ -88,10 +88,12 @@ IGMD-containing images inside an archive are extracted with a prefix derived fro
 ```
 _dest_dir/
 └── _Merged Chapter-1/
-    ├── _Merged Chapter-page_001.png
-    ├── _Merged Chapter-page_042.png
-    └── _Merged Chapter-page_087.png
+    ├── _Merged Chapter-1-2706.jpg
+    ├── _Merged Chapter-1-2707.jpg
+    └── ...
 ```
+
+Only images that actually contain IGMD are extracted — a 3,201-page archive typically yields only the AI-generated subset.
 
 ## Step 4: Log Non-IGMD Metadata (Optional)
 
@@ -101,7 +103,7 @@ To also capture metadata from images that **do not** contain IGMD (but may have 
 python find_extract_IGMD.py --scan_dir Test_CBZs\local --dest_dir output_directory --log_non-igmd non_igmd_log.txt
 ```
 
-This writes exiftool output for each non-IGMD file to the specified log file, capturing fields such as `Prompt`, `NegativePrompt`, `seed`, `Steps`, `CFG scale`, `Model`, `Lora`, and `ModelHash`.
+This writes exiftool output for each non-IGMD file to the specified log file, capturing fields such as `Prompt`, `NegativePrompt`, `seed`, `Steps`, `CFG scale`, `Model`, `Lora`, and `ModelHash`. Archives are skipped (exiftool on a container only logs archive-level tags).
 
 ## Step 5: Verify Your Results
 
@@ -118,8 +120,8 @@ Each subdirectory corresponds to a CBZ/CBR file that contained at least one IGMD
 | Format | IGMD Extraction | Notes |
 |--------|-----------------|-------|
 | PNG | ✅ Full | Reads text chunks from PNG info |
-| JPEG | ✅ Partial | Reads EXIF UserComment fields (Civitai/A1111 format) |
-| WebP | ✅ Partial | Limited support |
+| JPEG | ✅ Full | Reads EXIF UserComment (A1111 strings and JSON workflows) |
+| WebP | ✅ | Reads EXIF UserComment (same path as JPEG) |
 | CBZ | ✅ Full | Extracts PNG/JPEG, checks each for IGMD |
 | CBR | ✅ Full | Extracts PNG/JPEG, checks each for IGMD |
 
