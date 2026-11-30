@@ -135,6 +135,12 @@ Results (4 runs: 1 warmup + 3 measured, warm OS cache, fresh process per impleme
 5.18 s < Java 6.97 s): on this scan-heavy set Java is ~0.26 s **faster** than Python. The
 30-set is write-bound (21,508 extractions); this one is parse-bound with few hits.
 
+**CI live-check (2026-11-30):** the first push failed in 31 s — the Python CLI hard-requires
+`exiftool` on PATH (`check_requirements()` exits 1 without it, even though the parity run never
+uses `--log_non_igmd`), and ubuntu-latest doesn't ship it. Fix: the workflow installs
+`libimage-exiftool-perl`. Second run green in 44 s: build → oracle 15/15 → `mvn test` →
+parity 13 = 13 files, byte-identical.
+
 ## Results
 
 ### Library A/B (Phase 3, 2026-11-30)
