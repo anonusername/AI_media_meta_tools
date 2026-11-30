@@ -1,0 +1,244 @@
+{
+  "samples": [
+    {
+      "file": "a1111_jpeg.jpg",
+      "must_detect": true,
+      "source": "C:\\Users\\lucan\\Code\\AI_media_meta_tools\\testdata\\_example_files_raw\\normal_prompt_jpg_(AI) OnlyFurs 3 - Merged Chapter - 928.jpg",
+      "format": "A1111",
+      "has_metadata": true,
+      "expect": {
+        "seed": 498560115,
+        "steps": 46,
+        "cfg_scale": 10.0,
+        "sampler": "DPM++ 2M Karras",
+        "width": 832,
+        "height": 1216,
+        "clip_skip": 2,
+        "created_date": "2024-08-08T21:10:10.2137140Z,",
+        "prompt_prefix": "score_9, score_8_up, score_7_up, score_6_up, semi-realistic ",
+        "negative_prompt_prefix": "fcNeg-neg, (worst quality, low quality:1.4), out of frame, ("
+      }
+    },
+    {
+      "file": "a1111_png.png",
+      "must_detect": true,
+      "source": "C:\\Users\\lucan\\Code\\AI_media_meta_tools\\testdata\\cbz\\Test_CBZs\\download\\BestQ-3\\_Merged Chapter.cbz::0326.png",
+      "format": "A1111",
+      "has_metadata": true,
+      "expect": {
+        "seed": 2895764477,
+        "steps": 30,
+        "cfg_scale": 5.5,
+        "sampler": "Euler a, Schedule type: Automatic",
+        "model": "mightMixes15Ponyxl_pxlBurst, VAE hash: 235745af8d, VAE: sdxl_vae.safetensors, Denoising strength: 0.85",
+        "model_hash": "42302e82b3",
+        "width": 832,
+        "height": 1024,
+        "clip_skip": 2,
+        "prompt_prefix": "score_9,score_8_up,score_7_up,score_6_up,VannesaXL,white hai",
+        "negative_prompt_prefix": "futa,black penis"
+      }
+    },
+    {
+      "file": "novelai_generation_data.png",
+      "must_detect": true,
+      "source": "C:\\Users\\lucan\\Code\\AI_media_meta_tools\\testdata\\_example_files_raw\\comfyui_(AI) BestQ, Anonymous 26 - Merged Chapter - 730.png",
+      "format": "NovelAI",
+      "has_metadata": true,
+      "expect": {
+        "seed": 2710696894,
+        "steps": 25,
+        "cfg_scale": 4.0,
+        "sampler": "DPM++ 2M",
+        "model": "illustrij_v11Updated",
+        "model_hash": "6D37F828CD0B5DF3E0B24DBCB17C4E05CB617CEFFC97AD602C23ED95083E66AC",
+        "width": 768,
+        "height": 1152,
+        "clip_skip": 2,
+        "prompt_prefix": "Assisted doggystyle, encourage,(score_9, score_8_up, score_7",
+        "negative_prompt_prefix": "score_6, score_5, score_4, fcNeg, simple background, blur, l",
+        "loras": 3
+      }
+    },
+    {
+      "file": "novelai_bare_full.png",
+      "must_detect": true,
+      "source": "C:\\Users\\lucan\\Code\\AI_media_meta_tools\\testdata\\cbz\\Test_CBZs\\download\\FavAI8\\Merged Chapter.cbz::2618.png",
+      "format": "NovelAI",
+      "has_metadata": true,
+      "expect": {
+        "seed": 2247952100,
+        "steps": 28,
+        "cfg_scale": 5.2,
+        "sampler": "k_euler",
+        "width": 1216,
+        "height": 832,
+        "prompt_prefix": "{{1girl}}, Lilina (fire emblem), artist:j.k., artist:blushys",
+        "negative_prompt_prefix": "username, watermark, signature, text, lowres, {bad}, error, "
+      }
+    },
+    {
+      "file": "novelai_bare_compact.png",
+      "must_detect": true,
+      "source": "G:\\TachiModTestData\\__test_data_from_user\\AI-related\\_AIRef-Tagged-Furry\\Ai gen furries Version 3 - Merged Chapter - 49.png",
+      "format": "NovelAI",
+      "has_metadata": true,
+      "expect": {
+        "seed": 2334925218,
+        "steps": 50,
+        "cfg_scale": 11.0,
+        "sampler": "k_euler_ancestral",
+        "prompt_strength": 0.8,
+        "prompt_prefix": "masterpiece, best quality, milf, bottomless,  open anal, pus",
+        "negative_prompt_prefix": "nsfw, worst quality, low quality, what has science done, wha"
+      }
+    },
+    {
+      "file": "comfyui_api_png.png",
+      "must_detect": true,
+      "source": "G:\\TachiModTestData\\__test_data_from_user\\AI-related\\_AIRef-Best-Render\\hot cartoon girls - Merged Chapter - 3.png",
+      "format": "ComfyUI",
+      "has_metadata": true,
+      "expect": {
+        "seed": 211581720,
+        "steps": 25,
+        "cfg_scale": 7.0,
+        "sampler": "dpmpp_2m",
+        "model": "EMS-284786-EMS.safetensors",
+        "prompt_prefix": "score_9, score_8_up, score_7_up, , 1girl, (solo), 18yo, wavy",
+        "negative_prompt_prefix": "score_6, score_5, score_4, muscular, makeup, censored",
+        "loras": 3
+      }
+    },
+    {
+      "file": "comfyui_legacy_png.png",
+      "must_detect": true,
+      "source": "C:\\Users\\lucan\\Code\\AI_media_meta_tools\\testdata\\tagged_images\\Test_Tagged_Images\\Ai Generated ComfyUI 👍 - Merged Chapter - 23.png",
+      "format": "ComfyUI",
+      "has_metadata": true,
+      "expect": {
+        "seed": 549734235935568,
+        "steps": 30,
+        "cfg_scale": 8.0,
+        "sampler": "dpmpp_2m",
+        "model": "juggernautXL_v7Rundiffusion.safetensors",
+        "prompt_prefix": "24 year old girl, cow girl, big boobs, blonde hair, full bod",
+        "negative_prompt_prefix": "text, watermark, abnormal, ugly, old, 2 people, different, d"
+      }
+    },
+    {
+      "file": "comfyui_resourcestack_jpeg.jpg",
+      "must_detect": true,
+      "source": "C:\\Users\\lucan\\Code\\AI_media_meta_tools\\testdata\\cbz\\Test_CBZs\\download\\(AI) OnlyFurs 1\\(AI) OnlyFurs 1 - Merged Chapter - 443.jpg",
+      "format": "ComfyUI",
+      "has_metadata": true,
+      "expect": {
+        "seed": 658134502,
+        "steps": 38,
+        "cfg_scale": 4.5,
+        "sampler": "euler_ancestral",
+        "model": "urn:air:sdxl:checkpoint:civitai:257749@290640",
+        "prompt_prefix": "embedding:urn:air:sd1:embedding:civitai:222256@250708, score",
+        "negative_prompt_prefix": "embedding:urn:air:sd1:embedding:civitai:99890@106916, embedd",
+        "loras": 1
+      }
+    },
+    {
+      "file": "swarmui_png.png",
+      "must_detect": true,
+      "source": "G:\\TachiModTestData\\__test_data_from_user\\AI-related\\_AIRef-Poses\\hentai 3D AI ART - Merged Chapter - 4 (1)-2024-08-20.png",
+      "format": "SwarmUI",
+      "has_metadata": true,
+      "expect": {
+        "seed": 420234750,
+        "steps": 25,
+        "cfg_scale": 7.5,
+        "sampler": "dpm_2",
+        "model": "OfficialStableDiffusion/ponyDiffusionV6XL_v6StartWithThisOne",
+        "width": 768,
+        "height": 1344,
+        "clip_skip": -2,
+        "created_date": "2024-06-21",
+        "prompt_prefix": "score_9, score_8_up, score_7_up, league of legends style, AH",
+        "negative_prompt_prefix": "score_6, score_5, score_4, pony, gaping, muscular, censored,",
+        "loras": 5
+      }
+    },
+    {
+      "file": "plaintext_jpeg.jpg",
+      "must_detect": true,
+      "source": "C:\\Users\\lucan\\Code\\AI_media_meta_tools\\testdata\\cbz\\Test_CBZs\\download\\FavAI8\\Merged Chapter.cbz::0693.jpg",
+      "format": "Unknown",
+      "has_metadata": true,
+      "expect": {
+        "prompt_prefix": "Postprocess upscale by: 3, Postprocess upscaler: R-ESRGAN 4x"
+      }
+    },
+    {
+      "file": "mojibake_utf16_png.png",
+      "must_detect": true,
+      "source": "C:\\Users\\lucan\\Code\\AI_media_meta_tools\\testdata\\_example_files_raw\\normal_prompt_png_3d hot girls - Merged Chapter - 61.png",
+      "format": "NovelAI",
+      "has_metadata": true,
+      "expect": {
+        "seed": 842349505,
+        "steps": 20,
+        "cfg_scale": 2.0,
+        "sampler": "Euler a",
+        "model": "NoP_SDXL",
+        "model_hash": "ED78806D97BAA5489F79D96B752B2A92C7178C9221C80987BAEEAA2CFD8F5CA3",
+        "width": 768,
+        "height": 1152,
+        "clip_skip": 2,
+        "prompt_prefix": "The 17-year-old schoolgirl pictured has a sophisticated and ",
+        "negative_prompt_prefix": "EasyNegative, dark skin, mislocated eyes, blind eyes, messed",
+        "loras": 3
+      }
+    },
+    {
+      "file": "negative_no_exif.jpg",
+      "must_detect": false,
+      "source": "C:\\Users\\lucan\\Code\\AI_media_meta_tools\\testdata\\tagged_images\\Test_Tagged_Images\\Disney - Merged Chapter - 41.jpg",
+      "note": "known-stale: no EXIF at all",
+      "format": null,
+      "has_metadata": false
+    },
+    {
+      "file": "negative_plain_photo.jpg",
+      "must_detect": false,
+      "source": "C:\\Users\\lucan\\Code\\AI_media_meta_tools\\testdata\\cbz\\Test_CBZs\\download\\BestQ-3\\_Merged Chapter.cbz::0424.jpg",
+      "format": null,
+      "has_metadata": false
+    },
+    {
+      "file": "a1111_webp.webp",
+      "must_detect": true,
+      "source": "synthesized: a1111_jpeg.jpg EXIF repacked into WebP",
+      "synthetic": true,
+      "note": "synthesized: a1111_jpeg.jpg EXIF repacked into WebP",
+      "format": "A1111",
+      "has_metadata": true,
+      "expect": {
+        "seed": 498560115,
+        "steps": 46,
+        "cfg_scale": 10.0,
+        "sampler": "DPM++ 2M Karras",
+        "width": 832,
+        "height": 1216,
+        "clip_skip": 2,
+        "created_date": "2024-08-08T21:10:10.2137140Z,",
+        "prompt_prefix": "score_9, score_8_up, score_7_up, score_6_up, semi-realistic ",
+        "negative_prompt_prefix": "fcNeg-neg, (worst quality, low quality:1.4), out of frame, ("
+      }
+    },
+    {
+      "file": "invokeai_png.png",
+      "must_detect": true,
+      "source": "synthesized: 64x64 PNG with InvokeAI-style parameters chunk",
+      "synthetic": true,
+      "note": "synthesized: 64x64 PNG with InvokeAI-style parameters chunk InvokeAI is detection-only; raw JSON kept in parameters",
+      "format": "InvokeAI",
+      "has_metadata": true
+    }
+  ]
+}

@@ -173,7 +173,11 @@ class TextNormalizer:
         base_score = cls._latin_score(text)
         for enc, dec in (("utf-16-le", "utf-16-be"), ("utf-16-be", "utf-16-le")):
             try:
-                candidate = text.encode(enc).decode(dec).lstrip("\ufeff\ufffe")
+                # surrogatepass: a wrong-endian decode can leave lone surrogates
+                # in the text (e.g. 'ß' U+00DF -> U+DF00, emoji -> U+D83D U+DE4D);
+                # the strict utf-16 codec refuses to encode them, which would
+                # abort the whole repair. Their swapped bytes decode fine.
+                candidate = text.encode(enc, "surrogatepass").decode(dec).lstrip("\ufeff\ufffe")
             except (UnicodeEncodeError, UnicodeDecodeError):
                 continue
             if (cls._latin_score(candidate) > base_score

@@ -2,12 +2,14 @@
 
 AI-generated images often carry **Image Generation Metadata (IGMD)**: the prompt, negative prompt, checkpoint/model used, LoRAs (with strengths), seed, steps, CFG scale, sampler, image size and more. These tools scan images — loose files or inside `.cbz`/`.cbr` archives — for that metadata, extract the files that contain it, and keep the information for later use in your own generation.
 
+The repo holds two implementations of the same tool that must stay in parity: the Python reference (`python/`) and the Java port under construction (`java/`, status in [docs/04-java-port.md](docs/04-java-port.md)). Both test against the same committed oracle in `testdata/` (15 sample images + expected-values manifest — see `testdata/README.md`).
+
 ## Installation
 
 ```powershell
 py -3.10 -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+pip install -r python/requirements.txt
 ```
 
 `exiftool` must be on your PATH (required for the optional non-IGMD logging; the check runs either way).
@@ -15,7 +17,7 @@ pip install -r requirements.txt
 ## Usage
 
 ```powershell
-python find_extract_IGMD.py --scan_dir <directory> --dest_dir <output_directory> [--log_non-igmd <log_file>]
+python python/find_extract_IGMD.py --scan_dir <directory> --dest_dir <output_directory> [--log_non-igmd <log_file>]
 ```
 
 - `--scan_dir` — directory to scan (walked recursively). Loose `.jpg/.jpeg/.png/.webp` images and `.cbz`/`.cbr` archives are processed.
@@ -46,7 +48,7 @@ Encoding quirks are handled: EXIF UserComment charset markers (`UNICODE`/`ASCII`
 
 ## Library
 
-`scan_for_metadata/diffusion_scanner.py` is the library layer (the CLI imports it via `sys.path`). Every class is small and stateless so each maps 1:1 to a class in the planned Java port:
+`python/scan_for_metadata/diffusion_scanner.py` is the library layer (the CLI imports it via `sys.path`). Every class is small and stateless so each maps 1:1 to a class in the Java port:
 
 - `ImageGenerationMetadata.read_metadata(path) -> FileParameters` — the main entry point.
 - `FileParameters` — the result POJO (`prompt`, `negative_prompt`, `steps`, `sampler`, `cfg_scale`, `seed`, `width`, `height`, `model`, `model_hash`, `loras`, `created_date`, `civitai_resources`, raw `parameters`, `format`, and a `has_metadata` property).
@@ -56,15 +58,14 @@ Encoding quirks are handled: EXIF UserComment charset markers (`UNICODE`/`ASCII`
 
 ## Tests
 
-No formal test runner — scripts are invoked directly (they expect the git-ignored `Test_Tagged_Images/`, `Test_CBZs/` and `Example Files/` data folders to be present; missing files are skipped):
+No formal test runner — scripts are invoked directly. The oracle test needs nothing beyond the committed `testdata/samples/`; the ground-truth test needs the git-ignored `testdata/tagged_images/` set (missing data is skipped, not failed):
 
 ```powershell
-python scan_for_metadata/test_example_files.py       # canonical Example Files regression
-python scan_for_metadata/test_new_formats.py         # one sample per non-A1111 format
-python scan_for_metadata/test_scan_tagged_images.py  # ground truth vs Test_Tagged_Images/SexyTagsExif.txt
-python scan_for_metadata/test_diffusion_single_file.py <image_path>
-python scan_for_metadata/test_diffusion_scan_directory.py <directory_path>
-python scan_for_metadata/test_cbz_performance.py <cbz_files...>
+python python/scan_for_metadata/test_samples.py              # THE oracle: samples vs expected/samples.json
+python python/scan_for_metadata/test_scan_tagged_images.py   # ground truth (92-image set)
+python python/scan_for_metadata/test_diffusion_single_file.py <image_path>
+python python/scan_for_metadata/test_diffusion_scan_directory.py <directory_path>
+python python/scan_for_metadata/test_cbz_performance.py <cbz_files...>
 ```
 
 Known-stale ground-truth miss: `Disney - Merged Chapter - 41.jpg` is listed in `SexyTagsExif.txt` but has no EXIF (and no prompt bytes in any encoding) in the file itself.
@@ -74,3 +75,5 @@ Known-stale ground-truth miss: `Disney - Merged Chapter - 41.jpg` is listed in `
 - [How to scan CBZ/CBR archives](docs/01-how-to-scan-cbz-cbr.md)
 - [Metadata formats reference](docs/02-metadata-formats-reference.md)
 - [Architecture and scanning pipeline](docs/03-architecture-and-scanning-pipeline.md)
+- [Java port: plan & status](docs/04-java-port.md)
+- Reference notes (self-describing names): [UTF-16 mojibake repair](docs/reference-utf16-mojibake-repair.md) · [metadata format quirks](docs/reference-metadata-format-quirks.md) · [Python concurrency benchmarks](docs/reference-python-concurrency-benchmarks.md) · [Pillow gotchas](docs/reference-pillow-gotchas.md)

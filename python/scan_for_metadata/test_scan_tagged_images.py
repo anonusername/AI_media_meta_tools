@@ -10,9 +10,10 @@ import re
 import sys
 
 sys.path.append(os.path.join(os.path.dirname(__file__)))
+import _test_paths  # noqa: E402
 from diffusion_scanner import ImageGenerationMetadata
 
-TAGGED_DIR = os.path.join(os.path.dirname(__file__), '..', 'Test_Tagged_Images')
+TAGGED_DIR = _test_paths.TAGGED
 EXIF_TXT = os.path.join(TAGGED_DIR, 'SexyTagsExif.txt')
 
 

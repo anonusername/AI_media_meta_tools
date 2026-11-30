@@ -5,9 +5,9 @@ This document explains the architecture of the IGMD scanning tool and how the sc
 ## System Overview
 
 ```
-find_extract_IGMD.py (CLI)
+python/find_extract_IGMD.py (CLI)
     │
-    ├── scan_for_metadata/diffusion_scanner.py (Library Layer)
+    ├── python/scan_for_metadata/diffusion_scanner.py (Library Layer)
     │       ├── ImageGenerationMetadata — entry point (read_metadata / contains_image_generation_metadata)
     │       ├── MetadataFormatDetector — picks the parser from chunk contents
     │       ├── A1111Parser / ComfyUIParser / NovelAIParser / SwarmUIParser
@@ -24,7 +24,7 @@ find_extract_IGMD.py (CLI)
 
 ## Layered Architecture
 
-### Layer 1: CLI (`find_extract_IGMD.py`)
+### Layer 1: CLI (`python/find_extract_IGMD.py`)
 
 The command-line interface orchestrates the entire scanning workflow. It is responsible for:
 
@@ -34,7 +34,7 @@ The command-line interface orchestrates the entire scanning workflow. It is resp
 - Concurrency: a `ProcessPoolExecutor` over archives (one worker process per CBZ/CBR) and `asyncio.gather()` for loose images
 - Progress reporting via `tqdm`
 
-### Layer 2: Library (`scan_for_metadata/diffusion_scanner.py`)
+### Layer 2: Library (`python/scan_for_metadata/diffusion_scanner.py`)
 
 The core library layer is intentionally a set of small **stateless classes (static methods only)** so each maps 1:1 to a Java class in the planned port:
 
@@ -276,28 +276,27 @@ output: output_dir/Chapter-2/
 
 ```
 .
-├── find_extract_IGMD.py              # CLI entry point
-├── requirements.txt                  # Pinned dependencies
-├── CLAUDE.md                         # Agent guidance
-├── scan_for_metadata/
-│   ├── diffusion_scanner.py          # Core library (1:1 Java-portable classes)
-│   ├── test_example_files.py         # Canonical Example Files regression
-│   ├── test_new_formats.py           # One sample per non-A1111 format
-│   ├── test_scan_tagged_images.py    # Ground truth vs SexyTagsExif.txt
-│   ├── test_diffusion_single_file.py # Single file test
-│   ├── test_diffusion_scan_directory.py # Directory test
-│   └── test_cbz_performance.py       # Performance benchmark
-├── Example Files/                    # Canonical test images (git-ignored)
-├── Test_CBZs/                        # Test CBZ/CBR files (git-ignored)
-│   └── local/                        # Local test copies
-├── Test_Tagged_Images/               # Tagged test images (git-ignored)
-│   └── SexyTagsExif.txt              # Reference metadata
-├── utilities_image_and_CBZ_management/
-│   └── gather_loose_images_to_cbz.sh # CBZ creation utility
-└── docs/                             # Documentation
-    ├── 01-how-to-scan-cbz-cbr.md
-    ├── 02-metadata-formats-reference.md
-    └── 03-architecture-and-scanning-pipeline.md
+├── python/                           # Python reference implementation
+│   ├── find_extract_IGMD.py          # CLI entry point
+│   ├── requirements.txt              # Pinned dependencies
+│   └── scan_for_metadata/
+│       ├── diffusion_scanner.py      # Core library (1:1 Java-portable classes)
+│       ├── _test_paths.py            # Central test-data locations
+│       ├── test_samples.py           # THE oracle: samples vs expected/samples.json
+│       ├── test_scan_tagged_images.py # Ground truth vs SexyTagsExif.txt
+│       ├── test_diffusion_single_file.py # Single file test
+│       ├── test_diffusion_scan_directory.py # Directory test
+│       └── test_cbz_performance.py   # Performance benchmark
+├── java/                             # Java port (Maven — docs/04-java-port.md)
+├── testdata/                         # SHARED ORACLE (see testdata/README.md)
+│   ├── samples/                      # 15 real + 2 synthetic samples (COMMITTED)
+│   ├── expected/samples.json         # Manifest both implementations test against (COMMITTED)
+│   ├── external_paths.json           # G: drive corpus path (COMMITTED)
+│   ├── cbz/                          # Bulk CBZ/CBR corpus (git-ignored)
+│   └── tagged_images/                # 92-image ground truth + SexyTagsExif.txt (git-ignored)
+├── tools/gather_loose_images_to_cbz.sh
+├── docs/                             # Documentation + reference-*.md
+└── CLAUDE.md                         # Agent guidance
 ```
 
 ## Error Handling

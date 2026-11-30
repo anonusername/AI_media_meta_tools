@@ -35,7 +35,7 @@ The script **recursively walks** all subdirectories within the scan directory.
 ## Step 2: Run the Scanner
 
 ```powershell
-python find_extract_IGMD.py --scan_dir <scan_directory> --dest_dir <destination_directory>
+python python/find_extract_IGMD.py --scan_dir <scan_directory> --dest_dir <destination_directory>
 ```
 
 ### Arguments
@@ -50,7 +50,7 @@ python find_extract_IGMD.py --scan_dir <scan_directory> --dest_dir <destination_
 ### Example
 
 ```powershell
-python find_extract_IGMD.py --scan_dir Test_CBZs\local --dest_dir output_directory
+python python/find_extract_IGMD.py --scan_dir testdata\cbz\local --dest_dir output_directory
 ```
 
 ## Step 3: Understand the Output Structure
@@ -100,7 +100,7 @@ Only images that actually contain IGMD are extracted — a 3,201-page archive ty
 To also capture metadata from images that **do not** contain IGMD (but may have standard EXIF data):
 
 ```powershell
-python find_extract_IGMD.py --scan_dir Test_CBZs\local --dest_dir output_directory --log_non-igmd non_igmd_log.txt
+python python/find_extract_IGMD.py --scan_dir testdata\cbz\local --dest_dir output_directory --log_non-igmd non_igmd_log.txt
 ```
 
 This writes exiftool output for each non-IGMD file to the specified log file, capturing fields such as `Prompt`, `NegativePrompt`, `seed`, `Steps`, `CFG scale`, `Model`, `Lora`, and `ModelHash`. Archives are skipped (exiftool on a container only logs archive-level tags).
