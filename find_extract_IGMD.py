@@ -1,3 +1,4 @@
+from io import BytesIO
 import sys
 import os
 import asyncio
@@ -17,15 +18,26 @@ def debug(message):
     """Prints debug messages to the console."""
     print(f"[DEBUG] {message}")
 
-async def process_image(file_path, dest_dir, scanner):
+async def process_image(file_path, dest_dir, scan_dir, scanner):
     """
     Processes an individual image file to check for IGMD (Image Generation Metadata) and save it to the destination directory.
+    Mirrors the source directory structure.
     """
     debug(f"Processing image: {file_path}")
     file_params = ImageGenerationMetadata.read_metadata(file_path)
     if ImageGenerationMetadata.contains_image_generation_metadata(file_path):
+        # Compute relative path to mirror source directory structure
+        rel_path = os.path.relpath(file_path, scan_dir)
+        # Get the directory portion (e.g., "Disney/36.jpg" -> "Disney") and filename
+        rel_dir = os.path.dirname(rel_path)
         file_name = os.path.basename(file_path)
-        dest_path = os.path.join(dest_dir, file_name)
+        # Destination: dest_dir / [source subfolder] / filename
+        if rel_dir:
+            dest_subdir = os.path.join(dest_dir, rel_dir)
+            os.makedirs(dest_subdir, exist_ok=True)
+            dest_path = os.path.join(dest_subdir, file_name)
+        else:
+            dest_path = os.path.join(dest_dir, file_name)
         debug(f"IGMD found. Saving to: {dest_path}")
         async with aiofiles.open(dest_path, 'wb') as out_f:
             async with aiofiles.open(file_path, 'rb') as f:
@@ -41,14 +53,19 @@ async def extract_image_from_archive(archive, name):
     """
     return await asyncio.to_thread(archive.read, name)
 
-async def process_archive(file_path, dest_dir, scanner):
+async def process_archive(file_path, dest_dir, scan_dir, scanner):
     """
     Processes a CBZ or CBR file asynchronously, extracts images, checks for IGMD, and saves the relevant files to the destination directory.
     If the file name contains 'merged' or 'chapter', it creates a folder with a numbered suffix.
+    Mirrors the source directory structure.
     """
     debug(f"Processing archive: {file_path}")
     igmd_found = False
     file_name = os.path.splitext(os.path.basename(file_path))[0]
+
+    # Compute relative path to mirror source directory structure
+    rel_path = os.path.relpath(file_path, scan_dir)
+    rel_dir = os.path.dirname(rel_path)
 
     # Detect file type and open the archive accordingly
     async with aiofiles.open(file_path, 'rb') as archive_file:
@@ -64,13 +81,13 @@ async def process_archive(file_path, dest_dir, scanner):
     # Determine if the folder name should be modified for merged or chapter archives
     if "merged" in file_name.lower() or "chapter" in file_name.lower():
         count = 1
-        sub_dir_base = os.path.join(dest_dir, f"{file_name}")
+        sub_dir_base = os.path.join(dest_dir, rel_dir, file_name) if rel_dir else os.path.join(dest_dir, file_name)
         sub_dir = f"{sub_dir_base}-{count}"
         while os.path.exists(sub_dir):
             count += 1
             sub_dir = f"{sub_dir_base}-{count}"
     else:
-        sub_dir = os.path.join(dest_dir, file_name)
+        sub_dir = os.path.join(dest_dir, rel_dir, file_name) if rel_dir else os.path.join(dest_dir, file_name)
 
     os.makedirs(sub_dir, exist_ok=True)
 
@@ -124,6 +141,10 @@ async def process_files(scan_dir, dest_dir, log_non_igmd=None):
     """
     Scans and processes files from the scan directory, checks for IGMD, and saves relevant files to the destination directory.
     """
+    # Resolve to absolute paths so relpath-based mirroring works even when
+    # scan_dir and dest_dir are on different drives.
+    scan_dir = os.path.abspath(scan_dir)
+    dest_dir = os.path.abspath(dest_dir)
     debug(f"Starting scan in directory: {scan_dir}")
     scanner = MetadataScanner()
     tasks = []
@@ -135,9 +156,9 @@ async def process_files(scan_dir, dest_dir, log_non_igmd=None):
             ext = file.lower().split('.')[-1]
 
             if ext in ['jpg', 'jpeg', 'png', 'webp']:
-                tasks.append(process_image(file_path, dest_dir, scanner))
+                tasks.append(process_image(file_path, dest_dir, scan_dir, scanner))
             elif ext in ['cbz', 'cbr']:
-                tasks.append(process_archive(file_path, dest_dir, scanner))
+                tasks.append(process_archive(file_path, dest_dir, scan_dir, scanner))
 
             if log_non_igmd:
                 tasks.append(log_non_igmd_files(file_path, scanner, log_non_igmd, dest_dir, scan_dir))
@@ -248,7 +269,6 @@ if __name__ == '__main__':
     except (ValueError, IndexError):
         print_help()
         sys.exit(1)
-
     log_non_igmd = None
     if '--log_non-igmd' in sys.argv:
         try:
