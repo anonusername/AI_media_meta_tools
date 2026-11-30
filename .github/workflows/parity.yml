@@ -1,0 +1,44 @@
+# CI parity gate (Phase 4): runs both implementations over the committed
+# sample gallery (testdata/samples) and requires identical, byte-equal
+# extraction sets. Mirrors the root Makefile targets (build / test / parity);
+# the 100-CBZ bulk gate (`make parity-bulk`) stays local — the set lives on
+# the NVMe drive and is not committed (see docs/04-java-port.md).
+name: parity
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      # make: build
+      - name: Build (shaded Java jar + Python deps)
+        run: |
+          mvn -q -f java/pom.xml -DskipTests package
+          python -m pip install --quiet --disable-pip-version-check -r python/requirements.txt
+
+      # make: test
+      - name: Python oracle (sample gallery)
+        run: python -X utf8 python/scan_for_metadata/test_samples.py
+
+      - name: Java unit tests
+        run: mvn -q -f java/pom.xml test
+
+      # make: parity
+      - name: Parity gate — Python vs Java on the committed sample gallery
+        run: python -X utf8 tools/parity_check.py --scan-dir testdata/samples

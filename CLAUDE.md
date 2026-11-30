@@ -11,7 +11,7 @@ It contains **two implementations of the same tool** that must stay in parity:
 - `python/` — the reference implementation (CLI + library + tests)
 - `java/` — the Java port under construction (Maven, Java 21, package `io.github.anonusername.igmd`; status in `docs/04-java-port.md`)
 
-Both are tested against the **same oracle**: the committed sample gallery + manifest in `testdata/` (see `testdata/README.md`). Parity gate: a root `Makefile` / CI step runs both implementations over the same data and diffs the extraction sets (the 30-CBZ benchmark set must yield the identical **21,508** IGMD files).
+Both are tested against the **same oracle**: the committed sample gallery + manifest in `testdata/` (see `testdata/README.md`). Parity gate: the root `Makefile` (`make parity`, `make parity-bulk`) and the GitHub Actions workflow (`tools/parity_check.py`) run both implementations over the same data and diff the extraction sets — file names **and** per-file SHA-256. CI runs the committed gallery (13 IGMD files); the local bulk gate runs the 100-CBZ parity set (1,912 files; set + manifest on the NVMe drive, see `docs/04-java-port.md`). The earlier 30-CBZ benchmark set yielded the identical **21,508** files in both implementations.
 
 ## Reference Docs (read these before working on the matching area)
 

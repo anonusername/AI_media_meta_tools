@@ -103,11 +103,37 @@ forward-only (`setInput(iis, true, true)`); plain `setInput(iis)` is required.
 - unrar5j on RAR4: `Rar5Reader.read()` returns `false` → 0 entries, a **silent miss**. Safe only
   because `RarArchive` dispatches on magic bytes.
 
-## Phase 4 — Parity gate
+## Phase 4 — Parity gate — DONE 2026-11-30
 
-- [ ] Root `Makefile`: `build`, `test`, `parity` (run both implementations, diff extraction sets)
-- [ ] GitHub Actions workflow (samples-based parity, CI-runnable on the committed gallery)
-- [ ] A/B results + final parity numbers recorded below
+- [x] Root `Makefile`: `build` / `test` / `parity` (committed gallery, CI-runnable) + `parity-bulk`
+      (local 100-CBZ set, `PARITY_SET` overridable)
+- [x] `tools/parity_check.py` — the gate driver both entry points call: fresh process per
+      implementation, clean dests, file-name set diff **and** per-file SHA-256, exit code for CI
+- [x] GitHub Actions `.github/workflows/parity.yml` — build + oracle + `mvn test` + parity on the
+      committed gallery, on push/PR
+- [x] A/B results + final parity numbers recorded below
+
+**The 100-CBZ parity set** (replaces the 30-set as the local bulk gate). The 30-set was 30
+hardlinked copies of 7 unique archives; the 100-set is a real, spread sample: even-stride
+selection (index `i*1910//100`) over all 1,910 CBZs (310 GB) in the corpus copy on the NVMe
+drive, hardlinked (zero copy) to `G:\TachiModTestData\__test_data_from_user\parity_set_100`
+(100 archives, 16.83 GB, 25,214 members). Selection manifest:
+`G:\TachiModTestData\__test_data_from_user\parity100_manifest.json`.
+
+It is deliberately a different workload profile from the 30-set: IGMD density 7.6%
+(1,912/25,214) vs 59% (21,508/36,433) — a scan-heavy, mostly-negative corpus that stresses
+archive walking and negative-detection rather than extraction writes.
+
+Results (4 runs: 1 warmup + 3 measured, warm OS cache, fresh process per implementation):
+
+| | warmup | min | median | max | files |
+|---|---|---|---|---|---|
+| Python | 5.62 s | 3.84 s | 3.91 s | 3.91 s | 1,912 |
+| Java (default config) | 4.32 s | 3.54 s | 3.65 s | 3.86 s | 1,912 |
+
+4/4 runs: sets equal, all files byte-identical. Note the inversion vs the 30-set (where Python
+5.18 s < Java 6.97 s): on this scan-heavy set Java is ~0.26 s **faster** than Python. The
+30-set is write-bound (21,508 extractions); this one is parse-bound with few hits.
 
 ## Results
 
@@ -152,3 +178,4 @@ archive-member parsing, where Java's `ProcessPool`-equivalent (worker threads) i
 | cbz/cbr bulk (local, 5 archives + loose) | 3,417 files | 3,417 files | **byte-identical** |
 | 30-CBZ bench set | 21,508 files | 21,508 files (all 4 backend combos, every run) | **equal counts** |
 | synthetic RAR4 (40 stored IGMD images) | 40 files | 40 files (junrar / auto) | **byte-identical** |
+| 100-CBZ parity set (Phase 4, 16.8 GB, 25,214 members) | 1,912 files | 1,912 files (4/4 runs) | **byte-identical** |
