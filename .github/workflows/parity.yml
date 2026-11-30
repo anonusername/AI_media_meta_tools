@@ -26,6 +26,11 @@ jobs:
           java-version: "21"
           cache: maven
 
+      # The Python CLI hard-requires exiftool on PATH (check_requirements),
+      # even though the parity run does not use --log_non_igmd.
+      - name: Install ExifTool (required by the Python CLI)
+        run: sudo apt-get update && sudo apt-get install -y libimage-exiftool-perl
+
       # make: build
       - name: Build (shaded Java jar + Python deps)
         run: |
