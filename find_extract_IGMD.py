@@ -1,11 +1,13 @@
 from io import BytesIO
 import sys
 import os
+import uuid
 import asyncio
 import aiofiles
 import zipfile
 import rarfile
 import shutil
+import tempfile
 from tqdm import tqdm
 
 # Add the ./scan_for_metadata/ directory to the Python path
@@ -25,7 +27,7 @@ async def process_image(file_path, dest_dir, scan_dir, scanner):
     """
     debug(f"Processing image: {file_path}")
     file_params = ImageGenerationMetadata.read_metadata(file_path)
-    if ImageGenerationMetadata.contains_image_generation_metadata(file_path):
+    if file_params.has_metadata:
         # Compute relative path to mirror source directory structure
         rel_path = os.path.relpath(file_path, scan_dir)
         # Get the directory portion (e.g., "Disney/36.jpg" -> "Disney") and filename
@@ -47,11 +49,15 @@ async def process_image(file_path, dest_dir, scan_dir, scanner):
     debug(f"No IGMD found in: {file_path}")
     return False
 
-async def extract_image_from_archive(archive, name):
+async def extract_image_from_archive(archive, name, read_lock):
     """
     Asynchronously extracts an image from the archive (CBZ or CBR).
+    The underlying ZipFile/RarFile object is not thread-safe for concurrent
+    seeks/reads, so the read is serialized with a lock (the slow metadata
+    scan stays parallel).
     """
-    return await asyncio.to_thread(archive.read, name)
+    async with read_lock:
+        return await asyncio.to_thread(archive.read, name)
 
 async def process_archive(file_path, dest_dir, scan_dir, scanner):
     """
@@ -94,10 +100,11 @@ async def process_archive(file_path, dest_dir, scan_dir, scanner):
     # Setup the progress bar
     file_names = [name for name in archive.namelist() if name.lower().endswith(('.jpg', '.jpeg', '.png', '.webp'))]
     progress_bar = tqdm(total=len(file_names), desc=f"Processing {file_name}", unit="file")
+    read_lock = asyncio.Lock()
 
     tasks = []
     for name in file_names:
-        tasks.append(process_image_in_archive(archive, name, file_path, sub_dir, progress_bar))
+        tasks.append(process_image_in_archive(archive, name, read_lock, sub_dir, progress_bar))
 
     results = await asyncio.gather(*tasks)
 
@@ -111,18 +118,20 @@ async def process_archive(file_path, dest_dir, scan_dir, scanner):
 
     return igmd_found
 
-async def process_image_in_archive(archive, name, file_path, sub_dir, progress_bar):
+async def process_image_in_archive(archive, name, read_lock, sub_dir, progress_bar):
     """
     Processes an individual image inside the archive (CBZ or CBR).
     """
-    content = await extract_image_from_archive(archive, name)
-    temp_file_path = os.path.join(sub_dir, "temp_image")
+    # Unique temp path per task: all images of one archive are processed in
+    # parallel and must not clobber a shared scratch file.
+    temp_file_path = os.path.join(tempfile.gettempdir(), f"igmd_{uuid.uuid4().hex}")
 
     try:
+        content = await extract_image_from_archive(archive, name, read_lock)
         async with aiofiles.open(temp_file_path, 'wb') as temp_file:
             await temp_file.write(content)
-        
-        if ImageGenerationMetadata.contains_image_generation_metadata(temp_file_path):
+
+        if ImageGenerationMetadata.read_metadata(temp_file_path).has_metadata:
             out_name = f"{os.path.basename(sub_dir)}-{os.path.basename(name)}"
             dest_path = os.path.join(sub_dir, out_name)
             async with aiofiles.open(dest_path, 'wb') as out_f:
@@ -159,6 +168,9 @@ async def process_files(scan_dir, dest_dir, log_non_igmd=None):
                 tasks.append(process_image(file_path, dest_dir, scan_dir, scanner))
             elif ext in ['cbz', 'cbr']:
                 tasks.append(process_archive(file_path, dest_dir, scan_dir, scanner))
+                # Archives are handled by process_archive; running exiftool on
+                # the whole container just logs archive-level tags.
+                continue
 
             if log_non_igmd:
                 tasks.append(log_non_igmd_files(file_path, scanner, log_non_igmd, dest_dir, scan_dir))
@@ -207,8 +219,9 @@ def check_requirements():
     debug("Checking required modules and binaries.")
     try:
         import aiofiles
-        import zipfile
         import rarfile
+        import tqdm
+        import PIL
     except ImportError as e:
         debug(f"Missing required Python module: {e.name}")
         print(f"Missing required Python module: {e.name}", file=sys.stderr)
@@ -224,6 +237,8 @@ def validate_directories(scan_dir, dest_dir, log_file):
     Validates the scan directory, destination directory, and log file paths.
     """
     debug("Validating directories.")
+    scan_dir = os.path.abspath(scan_dir)
+    dest_dir = os.path.abspath(dest_dir)
     if not os.path.exists(scan_dir):
         debug(f"Scan directory '{scan_dir}' does not exist.")
         print(f"Scan directory '{scan_dir}' does not exist.", file=sys.stderr)
@@ -232,10 +247,15 @@ def validate_directories(scan_dir, dest_dir, log_file):
         os.makedirs(dest_dir)
         debug(f"Created destination directory: {dest_dir}")
 
-    if os.path.commonpath([scan_dir]) == os.path.commonpath([dest_dir]):
-        debug("Destination directory cannot be inside the scan directory.")
-        print("Destination directory cannot be inside the scan directory.", file=sys.stderr)
-        sys.exit(1)
+    # commonpath of both paths equals scan_dir only when dest_dir is nested
+    # inside scan_dir (running the scan would then re-process its own output).
+    try:
+        if os.path.commonpath([scan_dir, dest_dir]) == scan_dir:
+            debug("Destination directory cannot be inside the scan directory.")
+            print("Destination directory cannot be inside the scan directory.", file=sys.stderr)
+            sys.exit(1)
+    except ValueError:
+        pass  # different drives: dest_dir cannot be nested in scan_dir
 
     if log_file:
         if os.path.commonpath([log_file, scan_dir]) == scan_dir or os.path.commonpath([log_file, dest_dir]) == dest_dir:
