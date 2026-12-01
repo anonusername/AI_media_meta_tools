@@ -24,9 +24,32 @@ The file names say what's inside; they exist so context survives between session
 | `docs/reference-python-concurrency-benchmarks.md` | The 30-CBZ async/sync/process-pool benchmark numbers and what they mean for the Java design |
 | `docs/reference-pillow-gotchas.md` | PIL traps actually hit (str-vs-bytes `im.info` values, `format` is a str not enum, raw EXIF bytes, the emoji filename) |
 | `docs/04-java-port.md` | **The live plan/checklist for the Java port** — mark boxes off as work completes |
+| `docs/session-reminders.md` | **Dated log of machine/environment facts + hard-won lessons** (32-core CPU, file-cache behavior, venv process quirk, G: corpus state) — read at session start |
 | `testdata/README.md` | What's committed vs ignored in the shared test corpus |
 
 The **shared MCP memory graph** (supermcp-offline `memory_*` tools) holds the same knowledge as entities (`AI_media_meta_tools`, `UTF-16 mojibake repair trick`, `IGMD metadata format quirks`, `IGMD Python concurrency benchmarks`, `Pillow gotchas for IGMD`, `IGMD Java port plan`). Search it at session start for this repo; keep it updated when a new non-obvious fact is discovered.
+
+## Session Reminders — read at session start
+
+`docs/session-reminders.md` is a **dated log of machine/environment facts and lessons
+that are not derivable from the code**. Read it at the start of every session. The
+current highlights:
+
+- **The machine is an i9-14900K: 32 logical processors, 96 GB RAM.** Heavy corpus work
+  must use `ProcessPoolExecutor` (one worker process per archive, as the reference CLI
+  does) — a sequential full-corpus scan wastes 31 of 32 cores. Ad-hoc scan/verify
+  scripts should copy that pattern (`reinspect_cbzs_parallel.py` in
+  `C:\Users\lucan\AppData\Local\Temp\wf_test\` is the template).
+- **The 25 GB G: corpus fits in the file cache** after a few passes — scans can run
+  with zero physical disk activity on G:. No drive I/O ≠ process dead; check
+  `Get-Process` CPU instead.
+- **The venv `python.exe` is a launcher stub** that re-execs the real Python 3.12
+  interpreter — every run shows two `python*` processes; CPU time is on the child.
+- **G: corpus state:** `MessUp` is scrubbed + verified (word_filter, 2026-12-01);
+  pristine oracles are `TestCBZFilter` (CBZs) and `__test_data_from_user` (AI images
+  + Luscious BestQ sources). Full state table in the reminders file.
+
+When a new non-obvious fact is discovered, **append it to that file with a date**.
 
 ## Key Entry Points
 
@@ -97,7 +120,7 @@ Notes: the pwsh console is cp1252 — run Python with `-X utf8` (or reconfigure 
 │   ├── external_paths.json           # G: drive corpus path — COMMITTED
 │   ├── cbz/                          # Bulk CBZ/CBR corpus (git-ignored)
 │   └── tagged_images/                # 92-image ground truth + SexyTagsExif.txt (git-ignored)
-├── docs/                             # How-to, architecture, reference-*.md, 04-java-port.md
+├── docs/                             # How-to, architecture, reference-*.md, 04-java-port.md, session-reminders.md
 ├── tools/gather_loose_images_to_cbz.sh
 ├── .github/skills/                   # Repo tooling skills
 ├── .venv/                            # Python virtual environment (root, git-ignored)
