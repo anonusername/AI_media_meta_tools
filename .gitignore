@@ -20,3 +20,6 @@ output_directory/
 # Editor / agent
 .vscode/
 .claude/
+
+# Local word-filter utility (not part of the tool itself)
+word_filter/
